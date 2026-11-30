@@ -144,3 +144,22 @@ async fn a_query_whose_answer_is_lost_is_not_sent_again() {
     assert_eq!(runs.load(Ordering::SeqCst), 1);
     peer.abort();
 }
+
+#[tokio::test]
+async fn a_query_waits_for_a_server_that_refuses_connections_for_a_moment() {
+    let (listener, port) = listen().await;
+    drop(listener);
+    let peer = tokio::spawn(async move {
+        sleep(Duration::from_millis(300)).await;
+        let listener = TcpListener::bind(("127.0.0.1", port)).await.unwrap();
+        let mut socket = accept(&listener).await;
+        while next_message(&mut socket).await.is_some() {
+            socket.write_all(SUCCESS).await.unwrap();
+        }
+    });
+    let graph = graph(port, Duration::from_secs(5));
+    let ran = timeout(Duration::from_secs(10), graph.run("RETURN 1")).await;
+    assert!(matches!(ran, Ok(Ok(_))));
+    drop(graph);
+    peer.abort();
+}
