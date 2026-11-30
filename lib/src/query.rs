@@ -210,7 +210,10 @@ impl Query {
                     request.into_bytes(version).map_err(Retry::no)?,
                     follow_up.into_bytes(version).map_err(Retry::no)?,
                 ];
-                connection.send_pipelined(requests).await.map_err(Retry::no)?;
+                connection
+                    .send_pipelined(requests)
+                    .await
+                    .map_err(Retry::no)?;
                 connection.recv().await
             }
             None => connection.send_recv(request).await,

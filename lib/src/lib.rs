@@ -526,9 +526,9 @@ mod messages;
 mod packstream;
 mod pool;
 mod query;
+mod retry;
 #[cfg(all(test, not(feature = "unstable-bolt-protocol-impl-v2")))]
 mod robustness_tests;
-mod retry;
 #[cfg(feature = "unstable-bolt-protocol-impl-v2")]
 mod routing;
 mod row;

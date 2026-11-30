@@ -81,7 +81,10 @@ async fn a_begin_that_is_given_up_closes_its_connection() {
         _ = graph.start_txn() => panic!("BEGIN was never answered"),
         started = has_begun => started.unwrap(),
     }
-    let after = timeout(Duration::from_secs(5), peer).await.unwrap().unwrap();
+    let after = timeout(Duration::from_secs(5), peer)
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(after, None, "the connection stayed open");
 }
 

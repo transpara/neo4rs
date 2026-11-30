@@ -54,8 +54,12 @@ impl RowStream {
             available_after,
             fields,
             fetch_size,
+            buffer: match state {
+                // No row of a discarded result is received.
+                State::Discarding => VecDeque::new(),
+                _ => VecDeque::with_capacity(fetch_size),
+            },
             state,
-            buffer: VecDeque::with_capacity(fetch_size),
         }
     }
 }
