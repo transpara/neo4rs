@@ -96,3 +96,25 @@ async fn a_server_that_never_answers_the_version_negotiation_times_out() {
     ));
     drop(listener);
 }
+
+#[tokio::test]
+async fn a_server_that_stops_reading_times_out() {
+    let (listener, port) = listen().await;
+    let peer = tokio::spawn(async move {
+        let mut socket = accept(&listener).await;
+        assert_eq!(next_message(&mut socket).await, Some(HELLO));
+        socket.write_all(SUCCESS).await.unwrap();
+        assert_eq!(next_message(&mut socket).await, Some(BEGIN));
+        socket.write_all(SUCCESS).await.unwrap();
+        sleep(Duration::from_secs(60)).await;
+    });
+    let graph = graph(port, Duration::from_millis(500));
+    let mut transaction = graph.start_txn().await.unwrap();
+    let statement = query("RETURN $text").param("text", "x".repeat(64 << 20));
+    let ran = timeout(Duration::from_secs(20), transaction.run(statement)).await;
+    assert!(matches!(
+        ran.expect("the send has no timeout"),
+        Err(Error::ConnectionTimedOut)
+    ));
+    peer.abort();
+}

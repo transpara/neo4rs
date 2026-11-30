@@ -55,7 +55,7 @@ mod reuse_tests;
 pub struct Connection {
     version: Version,
     stream: BufStream<ConnectionStream>,
-    /// Timeout applied to recv operations to prevent hanging on broken connections.
+    /// Timeout applied to send and recv operations to prevent hanging on broken connections.
     recv_timeout: Duration,
     pending_responses: usize,
     io_in_progress: bool,
@@ -340,11 +340,18 @@ impl Connection {
             return Err(Error::IncompleteBoltExchange);
         }
         self.io_in_progress = true;
-        for bytes in messages {
-            self.pending_responses += 1;
-            self.write_message(&bytes).await?;
-        }
-        self.stream.flush().await?;
+        let timeout = self.recv_timeout;
+        let write = async {
+            for bytes in messages {
+                self.pending_responses += 1;
+                self.write_message(&bytes).await?;
+            }
+            self.stream.flush().await?;
+            Ok::<_, Error>(())
+        };
+        tokio::time::timeout(timeout, write)
+            .await
+            .map_err(|_| Error::ConnectionTimedOut)??;
         self.io_in_progress = false;
         Ok(())
     }
