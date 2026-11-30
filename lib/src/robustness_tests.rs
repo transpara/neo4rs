@@ -346,3 +346,40 @@ async fn a_connection_past_its_lifetime_is_replaced() {
     }
     peer.abort();
 }
+
+#[tokio::test]
+async fn a_caller_waits_for_the_pool_for_no_longer_than_the_acquire_timeout() {
+    let (listener, port) = listen().await;
+    let peer = tokio::spawn(serve(listener, SUCCESS, |_| Some(SUCCESS)));
+    let config = config(port, Duration::from_secs(5))
+        .max_connections(1)
+        .acquire_timeout(Duration::from_millis(300));
+    let graph = Graph::connect(config.build().unwrap()).unwrap();
+    let _held = graph.start_txn().await.unwrap();
+    let waited = timeout(Duration::from_secs(5), graph.start_txn()).await;
+    assert!(matches!(waited, Ok(Err(_))));
+    peer.abort();
+}
+
+#[tokio::test]
+async fn execute_waits_for_a_server_that_refuses_connections_for_a_moment() {
+    let (listener, port) = listen().await;
+    drop(listener);
+    let peer = tokio::spawn(async move {
+        sleep(Duration::from_millis(300)).await;
+        let listener = TcpListener::bind(("127.0.0.1", port)).await.unwrap();
+        let mut socket = accept(&listener).await;
+        while next_message(&mut socket).await.is_some() {
+            socket.write_all(SUCCESS).await.unwrap();
+        }
+    });
+    let graph = graph(port, Duration::from_secs(5));
+    let read = timeout(Duration::from_secs(10), async {
+        let mut rows = graph.execute("RETURN 1").await?;
+        while rows.next().await?.is_some() {}
+        Ok::<_, Error>(())
+    })
+    .await;
+    assert!(matches!(read, Ok(Ok(()))));
+    peer.abort();
+}

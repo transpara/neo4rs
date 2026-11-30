@@ -347,7 +347,7 @@ impl RetryableQuery<'_> {
                 &self.bookmarks,
             )
             .await
-            .map_err(Retry::yes)
+            .map_err(Retry::Connect)
     }
 }
 

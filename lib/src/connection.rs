@@ -977,6 +977,21 @@ mod tests {
         Connection::create(stream, Version::V4_4, RECV_TIMEOUT)
     }
 
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn keepalive_sets_the_user_timeout_of_a_vanished_host() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let stream = TcpStream::connect(listener.local_addr().unwrap())
+            .await
+            .unwrap();
+        Connection::configure_tcp_keepalive(&stream, Some(Duration::from_secs(60))).unwrap();
+        let sock_ref = socket2::SockRef::from(&stream);
+        assert_eq!(
+            sock_ref.tcp_user_timeout().unwrap(),
+            Some(Duration::from_secs(90))
+        );
+    }
+
     enum ReadOutcome {
         Completed,
         UnexpectedEof,

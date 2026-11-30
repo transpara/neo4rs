@@ -353,7 +353,7 @@ impl Graph {
             .retry(self.pool.backoff())
             .sleep(tokio::time::sleep)
             .context(query)
-            .when(|e| matches!(e, Retry::Yes(_)) && started.elapsed() < RETRY_FOR)
+            .when(|e| e.is_retried(started.elapsed() >= RETRY_FOR))
             .notify(Self::log_retry)
             .await;
 
@@ -472,7 +472,7 @@ impl Graph {
             .retry(self.pool.backoff())
             .sleep(tokio::time::sleep)
             .context(query)
-            .when(|e| matches!(e, Retry::Yes(_)) && started.elapsed() < RETRY_FOR)
+            .when(|e| e.is_retried(started.elapsed() >= RETRY_FOR))
             .notify(Self::log_retry)
             .await;
 

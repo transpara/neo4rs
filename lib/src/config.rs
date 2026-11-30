@@ -137,6 +137,8 @@ pub struct Config {
     pub(crate) connection_timeout: Duration,
     /// Timeout for each send and read of an established connection.
     pub(crate) response_timeout: Option<Duration>,
+    /// How long to wait for a connection of the pool to be returned.
+    pub(crate) acquire_timeout: Option<Duration>,
     /// TCP keepalive interval. If `Some`, TCP keepalive is enabled on the socket.
     pub(crate) tcp_keepalive: Option<Duration>,
     /// Maximum idle time for a connection in the pool before it is discarded.
@@ -167,6 +169,7 @@ pub struct ConfigBuilder {
     tls_config: ConnectionTLSConfig,
     connection_timeout: Duration,
     response_timeout: Option<Duration>,
+    acquire_timeout: Option<Duration>,
     tcp_keepalive: Option<Duration>,
     idle_timeout: Option<Duration>,
     max_lifetime: Option<Duration>,
@@ -274,6 +277,15 @@ impl ConfigBuilder {
         self
     }
 
+    /// How long a caller waits for a connection when every one of the pool is in use. A wait that runs
+    /// out is an error, and a query tries again.
+    ///
+    /// Waits for ever if not set.
+    pub fn acquire_timeout(mut self, timeout: Duration) -> Self {
+        self.acquire_timeout = Some(timeout);
+        self
+    }
+
     /// The TCP keepalive interval. Set to `Some(duration)` to enable TCP keepalive
     /// on the underlying socket, or `None` to disable it.
     ///
@@ -312,6 +324,7 @@ impl ConfigBuilder {
                 tls_config: self.tls_config,
                 connection_timeout: self.connection_timeout,
                 response_timeout: self.response_timeout,
+                acquire_timeout: self.acquire_timeout,
                 tcp_keepalive: self.tcp_keepalive,
                 idle_timeout: self.idle_timeout,
                 max_lifetime: self.max_lifetime,
@@ -335,6 +348,7 @@ impl Default for ConfigBuilder {
             tls_config: ConnectionTLSConfig::None,
             connection_timeout: DEFAULT_CONNECTION_TIMEOUT,
             response_timeout: None,
+            acquire_timeout: None,
             tcp_keepalive: DEFAULT_TCP_KEEPALIVE,
             idle_timeout: None,
             max_lifetime: None,

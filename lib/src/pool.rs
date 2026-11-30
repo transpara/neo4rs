@@ -187,6 +187,12 @@ pub fn create_pool(config: &Config) -> Result<ConnectionPool> {
             .runtime(deadpool::Runtime::Tokio1);
     }
 
+    if let Some(acquire_timeout) = config.acquire_timeout {
+        builder = builder
+            .wait_timeout(Some(acquire_timeout))
+            .runtime(deadpool::Runtime::Tokio1);
+    }
+
     Ok(builder.build().expect("Pool build failed"))
 }
 
