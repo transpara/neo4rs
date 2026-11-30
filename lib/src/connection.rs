@@ -57,6 +57,8 @@ pub struct Connection {
     stream: BufStream<ConnectionStream>,
     /// Timeout applied to send and recv operations to prevent hanging on broken connections.
     recv_timeout: Duration,
+    /// Timeout for the messages that do no work on the server: BEGIN and ROLLBACK.
+    control_timeout: Duration,
     pending_responses: usize,
     io_in_progress: bool,
     #[allow(unused)]
@@ -69,7 +71,14 @@ impl Connection {
         let connect = async {
             let mut connection = Self::open(&info.prepare).await?;
             let hello = info.init.to_hello(connection.version);
+            // Bounded by the timeout below, not by the one of a reply.
+            let recv_timeout = mem::replace(
+                &mut connection.recv_timeout,
+                info.prepare.connection_timeout,
+            );
             connection.hello(hello).await?;
+            connection.recv_timeout = recv_timeout;
+            connection.control_timeout = info.prepare.connection_timeout;
             Ok(connection)
         };
         tokio::time::timeout(info.prepare.connection_timeout, connect)
@@ -94,7 +103,10 @@ impl Connection {
             // The keepalive probes an idle connection only. A request the host never
             // acknowledged would be sent again for about 15 minutes.
             #[cfg(target_os = "linux")]
-            sock_ref.set_tcp_user_timeout(Some(interval + Duration::from_secs(30)))?;
+            if let Err(e) = sock_ref.set_tcp_user_timeout(Some(interval + Duration::from_secs(30)))
+            {
+                warn!("Failed to set TCP_USER_TIMEOUT: {e}");
+            }
         }
         Ok(())
     }
@@ -147,6 +159,7 @@ impl Connection {
             version,
             stream: BufStream::new(stream.into()),
             recv_timeout,
+            control_timeout: recv_timeout,
             pending_responses: 0,
             io_in_progress: false,
             #[cfg(feature = "unstable-bolt-protocol-impl-v2")]
@@ -165,9 +178,9 @@ impl Connection {
     async fn hello(&mut self, req: BoltRequest) -> Result<()> {
         match self.send_recv(req).await? {
             BoltResponse::Success(_msg) => Ok(()),
-            BoltResponse::Failure(msg) => {
-                Err(Error::AuthenticationError(msg.get("message").unwrap()))
-            }
+            BoltResponse::Failure(msg) => Err(Error::AuthenticationError(
+                msg.get("message").unwrap_or_default(),
+            )),
             msg => Err(msg.into_error("HELLO")),
         }
     }
@@ -222,6 +235,12 @@ impl Connection {
     }
 
     pub(crate) async fn rollback_transaction(&mut self) -> Result<()> {
+        tokio::time::timeout(self.control_timeout, self.send_rollback())
+            .await
+            .map_err(|_| Error::ConnectionTimedOut)?
+    }
+
+    async fn send_rollback(&mut self) -> Result<()> {
         #[cfg(not(feature = "unstable-bolt-protocol-impl-v2"))]
         {
             match self.send_recv(BoltRequest::rollback()).await? {
@@ -244,6 +263,10 @@ impl Connection {
     pub async fn send_recv(&mut self, message: BoltRequest) -> Result<BoltResponse> {
         self.send(message).await?;
         self.recv().await
+    }
+
+    pub(crate) fn control_timeout(&self) -> Duration {
+        self.control_timeout
     }
 
     #[cfg(feature = "unstable-bolt-protocol-impl-v2")]

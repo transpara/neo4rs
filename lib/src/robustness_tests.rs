@@ -19,20 +19,41 @@ use crate::{ConfigBuilder, Graph, errors::Error, query};
 
 const HELLO: u8 = 0x01;
 const RESET: u8 = 0x0f;
+const ROLLBACK: u8 = 0x13;
 const RUN: u8 = 0x10;
 const BEGIN: u8 = 0x11;
 const DISCARD: u8 = 0x2f;
 const SUCCESS: &[u8] = &[0x00, 0x03, 0xb1, 0x70, 0xa0, 0x00, 0x00];
 
-fn graph(port: u16, connection_timeout: Duration) -> Graph {
-    let config = ConfigBuilder::default()
+fn config(port: u16, connection_timeout: Duration) -> ConfigBuilder {
+    ConfigBuilder::default()
         .uri(format!("127.0.0.1:{port}"))
         .user("")
         .password("")
         .connection_timeout(connection_timeout)
-        .build()
-        .unwrap();
-    Graph::connect(config).unwrap()
+}
+
+fn graph(port: u16, connection_timeout: Duration) -> Graph {
+    Graph::connect(config(port, connection_timeout).build().unwrap()).unwrap()
+}
+
+/// Serves one connection: HELLO is answered by `hello`, every other message by `answer`, or not if it is `None`.
+async fn serve(
+    listener: TcpListener,
+    hello: &'static [u8],
+    answer: impl Fn(u8) -> Option<&'static [u8]>,
+) {
+    let mut socket = accept(&listener).await;
+    while let Some(message) = next_message(&mut socket).await {
+        let reply = if message == HELLO {
+            Some(hello)
+        } else {
+            answer(message)
+        };
+        if let Some(reply) = reply {
+            socket.write_all(reply).await.unwrap();
+        }
+    }
 }
 
 async fn listen() -> (TcpListener, u16) {
@@ -233,7 +254,8 @@ async fn a_server_that_never_answers_the_login_times_out() {
         let _socket = accept(&listener).await;
         sleep(Duration::from_secs(60)).await;
     });
-    let graph = graph(port, Duration::from_millis(200));
+    let config = config(port, Duration::from_millis(200)).response_timeout(Duration::from_secs(60));
+    let graph = Graph::connect(config.build().unwrap()).unwrap();
     let started = timeout(Duration::from_secs(5), graph.start_txn()).await;
     assert!(matches!(started, Ok(Err(Error::ConnectionTimedOut))));
     peer.abort();
@@ -261,5 +283,66 @@ async fn a_query_is_retried_while_connecting_stalls_or_the_login_is_refused() {
     let ran = timeout(Duration::from_secs(10), graph.run("RETURN 1")).await;
     assert!(matches!(ran, Ok(Ok(_))));
     drop(graph);
+    peer.abort();
+}
+
+#[tokio::test]
+async fn a_server_that_never_answers_begin_or_rollback_times_out() {
+    for silent in [BEGIN, ROLLBACK] {
+        let (listener, port) = listen().await;
+        let peer = tokio::spawn(serve(listener, SUCCESS, move |message| {
+            (message != silent).then_some(SUCCESS)
+        }));
+        let config =
+            config(port, Duration::from_millis(300)).response_timeout(Duration::from_secs(60));
+        let graph = Graph::connect(config.build().unwrap()).unwrap();
+        let ended = timeout(Duration::from_secs(5), async {
+            let mut transaction = graph.start_txn().await?;
+            transaction.run(query("CREATE (:Once)")).await?;
+            transaction.rollback().await
+        })
+        .await;
+        assert!(matches!(ended, Ok(Err(Error::ConnectionTimedOut))));
+        peer.abort();
+    }
+}
+
+#[tokio::test]
+async fn a_login_refused_with_no_message_is_an_error() {
+    const REFUSED: &[u8] = &[
+        0x00, 0x0a, 0xb1, 0x7f, 0xa1, 0x84, b'c', b'o', b'd', b'e', 0x81, b'A', 0x00, 0x00,
+    ];
+    let (listener, port) = listen().await;
+    let peer = tokio::spawn(serve(listener, REFUSED, |_| None));
+    let graph = graph(port, Duration::from_secs(5));
+    let started = timeout(Duration::from_secs(5), graph.start_txn()).await;
+    assert!(matches!(started, Ok(Err(Error::AuthenticationError(_)))));
+    peer.abort();
+}
+
+#[tokio::test]
+async fn a_connection_past_its_lifetime_is_replaced() {
+    let (listener, port) = listen().await;
+    let accepted = Arc::new(AtomicUsize::new(0));
+    let seen = accepted.clone();
+    let peer = tokio::spawn(async move {
+        loop {
+            let mut socket = accept(&listener).await;
+            seen.fetch_add(1, Ordering::SeqCst);
+            tokio::spawn(async move {
+                while next_message(&mut socket).await.is_some() {
+                    socket.write_all(SUCCESS).await.unwrap();
+                }
+            });
+        }
+    });
+    let config = config(port, Duration::from_secs(5)).max_lifetime(Duration::from_millis(400));
+    let graph = Graph::connect(config.build().unwrap()).unwrap();
+    for (pause, connections) in [(0, 1), (0, 1), (600, 2), (0, 2)] {
+        sleep(Duration::from_millis(pause)).await;
+        let transaction = graph.start_txn().await.unwrap();
+        transaction.rollback().await.unwrap();
+        assert_eq!(accepted.load(Ordering::SeqCst), connections);
+    }
     peer.abort();
 }
