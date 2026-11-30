@@ -118,3 +118,29 @@ async fn a_server_that_stops_reading_times_out() {
     ));
     peer.abort();
 }
+
+#[tokio::test]
+async fn a_query_whose_answer_is_lost_is_not_sent_again() {
+    let (listener, port) = listen().await;
+    let runs = Arc::new(AtomicUsize::new(0));
+    let seen = runs.clone();
+    let peer = tokio::spawn(async move {
+        loop {
+            let mut socket = accept(&listener).await;
+            while let Some(message) = next_message(&mut socket).await {
+                if message == RUN {
+                    seen.fetch_add(1, Ordering::SeqCst);
+                    // RUN is answered, and the answer to DISCARD is lost.
+                    socket.write_all(SUCCESS).await.unwrap();
+                    break;
+                }
+                socket.write_all(SUCCESS).await.unwrap();
+            }
+        }
+    });
+    let graph = graph(port, Duration::from_secs(5));
+    let ran = timeout(Duration::from_secs(5), graph.run("CREATE (:Once)")).await;
+    assert!(matches!(ran, Ok(Err(_))), "{:?}", ran.is_ok());
+    assert_eq!(runs.load(Ordering::SeqCst), 1);
+    peer.abort();
+}
