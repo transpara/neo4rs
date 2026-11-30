@@ -91,6 +91,10 @@ impl Connection {
             #[cfg(not(windows))]
             let keepalive = keepalive.with_retries(3);
             sock_ref.set_tcp_keepalive(&keepalive)?;
+            // The keepalive probes an idle connection only. A request the host never
+            // acknowledged would be sent again for about 15 minutes.
+            #[cfg(target_os = "linux")]
+            sock_ref.set_tcp_user_timeout(Some(interval + Duration::from_secs(30)))?;
         }
         Ok(())
     }

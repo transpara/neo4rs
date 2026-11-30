@@ -238,3 +238,28 @@ async fn a_server_that_never_answers_the_login_times_out() {
     assert!(matches!(started, Ok(Err(Error::ConnectionTimedOut))));
     peer.abort();
 }
+
+#[tokio::test]
+async fn a_query_is_retried_while_connecting_stalls_or_the_login_is_refused() {
+    const REFUSED: &[u8] = &[
+        0x00, 0x14, 0xb1, 0x7f, 0xa2, 0x84, b'c', b'o', b'd', b'e', 0x81, b'A', 0x87, b'm', b'e',
+        b's', b's', b'a', b'g', b'e', 0x81, b'B', 0x00, 0x00,
+    ];
+    let (listener, port) = listen().await;
+    let peer = tokio::spawn(async move {
+        // The first connection is never negotiated, the second one's login is refused.
+        let (_stalled, _) = listener.accept().await.unwrap();
+        let mut refused = accept(&listener).await;
+        assert_eq!(next_message(&mut refused).await, Some(HELLO));
+        refused.write_all(REFUSED).await.unwrap();
+        let mut socket = accept(&listener).await;
+        while next_message(&mut socket).await.is_some() {
+            socket.write_all(SUCCESS).await.unwrap();
+        }
+    });
+    let graph = graph(port, Duration::from_millis(300));
+    let ran = timeout(Duration::from_secs(10), graph.run("RETURN 1")).await;
+    assert!(matches!(ran, Ok(Ok(_))));
+    drop(graph);
+    peer.abort();
+}
