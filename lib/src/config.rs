@@ -133,7 +133,7 @@ pub struct Config {
     pub(crate) fetch_size: usize,
     pub(crate) imp_user: Option<ImpersonateUser>,
     pub(crate) tls_config: ConnectionTLSConfig,
-    /// Timeout for establishing a new connection and for read operations.
+    /// Timeout for establishing a new connection (TCP, TLS and the version negotiation) and for each send and read.
     pub(crate) connection_timeout: Duration,
     /// TCP keepalive interval. If `Some`, TCP keepalive is enabled on the socket.
     pub(crate) tcp_keepalive: Option<Duration>,
@@ -254,7 +254,7 @@ impl ConfigBuilder {
         self
     }
 
-    /// The timeout for establishing a new connection and for read operations.
+    /// The timeout for establishing a new connection (TCP, TLS and the version negotiation) and for each send and read.
     ///
     /// Defaults to 30 seconds if not set.
     pub fn connection_timeout(mut self, timeout: Duration) -> Self {

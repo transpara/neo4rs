@@ -18,8 +18,10 @@ use tokio::{
 use crate::{ConfigBuilder, Graph, errors::Error, query};
 
 const HELLO: u8 = 0x01;
+const RESET: u8 = 0x0f;
 const RUN: u8 = 0x10;
 const BEGIN: u8 = 0x11;
+const DISCARD: u8 = 0x2f;
 const SUCCESS: &[u8] = &[0x00, 0x03, 0xb1, 0x70, 0xa0, 0x00, 0x00];
 
 fn graph(port: u16, connection_timeout: Duration) -> Graph {
@@ -89,6 +91,35 @@ async fn a_begin_that_is_given_up_closes_its_connection() {
 }
 
 #[tokio::test]
+async fn a_refused_begin_keeps_its_connection() {
+    const FAILURE: &[u8] = &[
+        0x00, 0x14, 0xb1, 0x7f, 0xa2, 0x84, b'c', b'o', b'd', b'e', 0x81, b'A', 0x87, b'm', b'e',
+        b's', b's', b'a', b'g', b'e', 0x81, b'B', 0x00, 0x00,
+    ];
+    let (listener, port) = listen().await;
+    let peer = tokio::spawn(async move {
+        let mut socket = accept(&listener).await;
+        assert_eq!(next_message(&mut socket).await, Some(HELLO));
+        socket.write_all(SUCCESS).await.unwrap();
+        assert_eq!(next_message(&mut socket).await, Some(BEGIN));
+        socket.write_all(FAILURE).await.unwrap();
+        // The next transaction comes on the same connection, after a RESET.
+        assert_eq!(next_message(&mut socket).await, Some(RESET));
+        socket.write_all(SUCCESS).await.unwrap();
+        assert_eq!(next_message(&mut socket).await, Some(BEGIN));
+        socket.write_all(SUCCESS).await.unwrap();
+    });
+    let graph = graph(port, Duration::from_secs(5));
+    assert!(matches!(graph.start_txn().await, Err(Error::Neo4j(_))));
+    let next = timeout(Duration::from_secs(5), graph.start_txn()).await;
+    assert!(matches!(next, Ok(Ok(_))));
+    timeout(Duration::from_secs(5), peer)
+        .await
+        .unwrap()
+        .unwrap();
+}
+
+#[tokio::test]
 async fn a_server_that_never_answers_the_version_negotiation_times_out() {
     let (listener, port) = listen().await;
     let graph = graph(port, Duration::from_millis(200));
@@ -131,11 +162,12 @@ async fn a_query_whose_answer_is_lost_is_not_sent_again() {
         loop {
             let mut socket = accept(&listener).await;
             while let Some(message) = next_message(&mut socket).await {
+                if message == DISCARD {
+                    // RUN was answered; the answer to the pipelined DISCARD is lost.
+                    break;
+                }
                 if message == RUN {
                     seen.fetch_add(1, Ordering::SeqCst);
-                    // RUN is answered, and the answer to DISCARD is lost.
-                    socket.write_all(SUCCESS).await.unwrap();
-                    break;
                 }
                 socket.write_all(SUCCESS).await.unwrap();
             }

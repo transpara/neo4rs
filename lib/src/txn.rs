@@ -99,9 +99,14 @@ impl Txn {
     ) -> Result<Self> {
         let begin = BoltRequest::begin(db.as_deref(), config.into_bolt_map()?);
         // Guarded before BEGIN is sent: the server may open the transaction even if
-        // its answer is never received.
+        // its answer is never received. A refusal opened none, and its connection is
+        // reset when it is next used.
         let mut connection = DiscardOnAbandon::new(connection);
         match connection.send_recv(begin).await? {
+            refused @ BoltResponse::Failure(_) => {
+                connection.close_transaction();
+                Err(refused.into_error("BEGIN"))
+            }
             BoltResponse::Success(_) => Ok(Txn {
                 db,
                 fetch_size,
@@ -143,7 +148,10 @@ impl Txn {
                 imp_user,
             }),
             Summary::Ignored => Err(crate::errors::Error::Ignored("Failed to start transaction")),
-            Summary::Failure(failure) => Err(failure.into_error()),
+            Summary::Failure(failure) => {
+                connection.close_transaction();
+                Err(failure.into_error())
+            }
         }
     }
 

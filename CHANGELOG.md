@@ -20,6 +20,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/) a
 
 ### Fixed
 
+- A `BEGIN` that was given up or whose answer was lost discards its connection, so the server ends a transaction it may have opened. A refused `BEGIN` keeps it.
+- TLS setup, the Bolt version negotiation and sending a request are bounded by `connection_timeout`.
+- `Graph::run` does not send a query again when its outcome is unknown, and `Graph::run` and `Graph::execute` retry while the server cannot be reached.
+- A discarded result allocates no row buffer.
 - Dropping an explicit transaction without committing or rolling it back now discards its connection, allowing Neo4j to roll back the transaction and release its locks promptly.
 - An explicit rollback ignored by a failed transaction now sends `RESET` and only reports success after the server acknowledges the reset; connections are discarded if rollback recovery fails.
 - The connection pool logs the host and port of the server instead of the configured URI. A URI can carry credentials, which ended up in the log at `INFO` level.
