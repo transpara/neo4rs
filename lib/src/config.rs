@@ -277,8 +277,8 @@ impl ConfigBuilder {
         self
     }
 
-    /// How long a caller waits for a connection when every one of the pool is in use. A wait that runs
-    /// out is an error, and a query tries again.
+    /// How long one wait for a connection lasts when every one of the pool is in use. A wait that runs
+    /// out is an error, which `Graph::run` and `Graph::execute` retry like any failure to connect.
     ///
     /// Waits for ever if not set.
     pub fn acquire_timeout(mut self, timeout: Duration) -> Self {

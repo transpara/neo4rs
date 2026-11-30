@@ -355,10 +355,28 @@ async fn a_caller_waits_for_the_pool_for_no_longer_than_the_acquire_timeout() {
         .max_connections(1)
         .acquire_timeout(Duration::from_millis(300));
     let graph = Graph::connect(config.build().unwrap()).unwrap();
-    let _held = graph.start_txn().await.unwrap();
+    let mut held = graph.start_txn().await.unwrap();
     let waited = timeout(Duration::from_secs(5), graph.start_txn()).await;
-    assert!(matches!(waited, Ok(Err(_))));
+    assert!(matches!(waited, Ok(Err(Error::ConnectionError))));
+    // The connection that is in use is not touched.
+    held.run(query("RETURN 1")).await.unwrap();
+    held.rollback().await.unwrap();
+    assert!(graph.start_txn().await.is_ok());
     peer.abort();
+}
+
+#[test]
+fn only_a_failure_to_connect_stops_being_retried_after_a_while() {
+    use crate::retry::Retry;
+
+    for (retry, early, late) in [
+        (Retry::Yes(()), true, true),
+        (Retry::Connect(()), true, false),
+        (Retry::No(()), false, false),
+    ] {
+        assert_eq!(retry.is_retried(false), early);
+        assert_eq!(retry.is_retried(true), late);
+    }
 }
 
 #[tokio::test]
