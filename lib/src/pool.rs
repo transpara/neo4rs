@@ -102,6 +102,11 @@ impl ConnectionManager {
         })
     }
 
+    pub(crate) fn with_control_timeout(mut self, timeout: Duration) -> Self {
+        self.info.prepare.control_timeout = timeout;
+        self
+    }
+
     pub(crate) fn with_max_lifetime(mut self, max_lifetime: Option<Duration>) -> Self {
         self.max_lifetime = max_lifetime;
         self
@@ -171,7 +176,8 @@ pub fn create_pool(config: &Config) -> Result<ConnectionPool> {
         config.response_timeout.unwrap_or(config.connection_timeout),
         config.tcp_keepalive,
     )?
-    .with_max_lifetime(config.max_lifetime);
+    .with_max_lifetime(config.max_lifetime)
+    .with_control_timeout(config.acquire_timeout.unwrap_or(config.connection_timeout));
     // Log the parsed host and port, not the URI: a URI can carry credentials.
     info!(
         "creating connection pool for node {}:{} with max size {}",

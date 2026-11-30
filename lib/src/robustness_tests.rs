@@ -293,8 +293,9 @@ async fn a_server_that_never_answers_begin_or_rollback_times_out() {
         let peer = tokio::spawn(serve(listener, SUCCESS, move |message| {
             (message != silent).then_some(SUCCESS)
         }));
-        let config =
-            config(port, Duration::from_millis(300)).response_timeout(Duration::from_secs(60));
+        let config = config(port, Duration::from_secs(60))
+            .response_timeout(Duration::from_secs(60))
+            .acquire_timeout(Duration::from_millis(300));
         let graph = Graph::connect(config.build().unwrap()).unwrap();
         let ended = timeout(Duration::from_secs(5), async {
             let mut transaction = graph.start_txn().await?;

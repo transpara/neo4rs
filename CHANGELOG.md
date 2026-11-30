@@ -25,7 +25,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/) a
 - Data that a vanished host never acknowledged closes the connection 30 seconds after the keepalive time (Linux), as an idle connection's keepalive does.
 - `ConfigBuilder::acquire_timeout` limits the wait for a connection of the pool, as `max_lifetime` did by accident.
 - `max_lifetime` replaces a connection that is older than it when the pool next checks the connection out. It limited the wait for a pool connection.
-- `BEGIN` and `ROLLBACK` are bounded by `connection_timeout`, also when the server is frozen.
+- `BEGIN` and `ROLLBACK` are bounded by `acquire_timeout` (by default `connection_timeout`), also when the server is frozen.
 - A login refused with no message is an error instead of a panic.
 - A `BEGIN` that was given up or whose answer was lost discards its connection, so the server ends a transaction it may have opened. A refused `BEGIN` keeps it.
 - Connecting, with TLS, the Bolt version negotiation and the login, is bounded by `connection_timeout`, and sending a request by `response_timeout`.

@@ -137,7 +137,7 @@ pub struct Config {
     pub(crate) connection_timeout: Duration,
     /// Timeout for each send and read of an established connection.
     pub(crate) response_timeout: Option<Duration>,
-    /// How long to wait for a connection of the pool to be returned.
+    /// How long to wait for a connection of the pool to be returned, and for BEGIN and ROLLBACK.
     pub(crate) acquire_timeout: Option<Duration>,
     /// TCP keepalive interval. If `Some`, TCP keepalive is enabled on the socket.
     pub(crate) tcp_keepalive: Option<Duration>,
@@ -277,10 +277,11 @@ impl ConfigBuilder {
         self
     }
 
-    /// How long one wait for a connection lasts when every one of the pool is in use. A wait that runs
-    /// out is an error, which `Graph::run` and `Graph::execute` retry like any failure to connect.
+    /// How long one wait for a connection lasts when every one of the pool is in use, and how long BEGIN
+    /// and ROLLBACK may take. A wait that runs out is an error, which `Graph::run` and `Graph::execute`
+    /// retry like any failure to connect.
     ///
-    /// Waits for ever if not set.
+    /// Waits for ever if not set, and bounds BEGIN and ROLLBACK by the connection timeout.
     pub fn acquire_timeout(mut self, timeout: Duration) -> Self {
         self.acquire_timeout = Some(timeout);
         self

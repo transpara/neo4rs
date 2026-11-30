@@ -78,7 +78,7 @@ impl Connection {
             );
             connection.hello(hello).await?;
             connection.recv_timeout = recv_timeout;
-            connection.control_timeout = info.prepare.connection_timeout;
+            connection.control_timeout = info.prepare.control_timeout;
             Ok(connection)
         };
         tokio::time::timeout(info.prepare.connection_timeout, connect)
@@ -489,6 +489,8 @@ pub(crate) struct PrepareOpts {
     pub(crate) encryption: Option<(TlsConnector, ServerName<'static>)>,
     pub(crate) connection_timeout: Duration,
     pub(crate) response_timeout: Duration,
+    /// BEGIN and ROLLBACK. A server may make BEGIN wait while it changes its indexes.
+    pub(crate) control_timeout: Duration,
     pub(crate) tcp_keepalive: Option<Duration>,
 }
 
@@ -625,6 +627,7 @@ impl ConnectionInfo {
             encryption,
             connection_timeout,
             response_timeout,
+            control_timeout: connection_timeout,
             tcp_keepalive,
         };
 
