@@ -84,3 +84,15 @@ async fn a_begin_that_is_given_up_closes_its_connection() {
     let after = timeout(Duration::from_secs(5), peer).await.unwrap().unwrap();
     assert_eq!(after, None, "the connection stayed open");
 }
+
+#[tokio::test]
+async fn a_server_that_never_answers_the_version_negotiation_times_out() {
+    let (listener, port) = listen().await;
+    let graph = graph(port, Duration::from_millis(200));
+    let started = timeout(Duration::from_secs(5), graph.start_txn()).await;
+    assert!(matches!(
+        started.expect("the negotiation has no timeout"),
+        Err(Error::ConnectionTimedOut)
+    ));
+    drop(listener);
+}

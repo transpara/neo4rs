@@ -90,18 +90,20 @@ impl Connection {
         Ok(())
     }
 
+    /// Connects, sets up TLS and negotiates the Bolt version, all within the connection timeout.
     pub(crate) async fn prepare(opts: &PrepareOpts) -> Result<Self> {
-        let timeout_dur = opts.connection_timeout;
-        let connect_future = async {
-            match &opts.host {
-                Host::Domain(domain) => TcpStream::connect((&**domain, opts.port)).await,
-                Host::Ipv4(ip) => TcpStream::connect((*ip, opts.port)).await,
-                Host::Ipv6(ip) => TcpStream::connect((*ip, opts.port)).await,
-            }
-        };
-        let stream = tokio::time::timeout(timeout_dur, connect_future)
+        tokio::time::timeout(opts.connection_timeout, Self::open(opts))
             .await
-            .map_err(|_| Error::ConnectionTimedOut)??;
+            .map_err(|_| Error::ConnectionTimedOut)?
+    }
+
+    async fn open(opts: &PrepareOpts) -> Result<Self> {
+        let timeout_dur = opts.connection_timeout;
+        let stream = match &opts.host {
+            Host::Domain(domain) => TcpStream::connect((&**domain, opts.port)).await,
+            Host::Ipv4(ip) => TcpStream::connect((*ip, opts.port)).await,
+            Host::Ipv6(ip) => TcpStream::connect((*ip, opts.port)).await,
+        }?;
 
         // Configure TCP keepalive on the raw socket
         Self::configure_tcp_keepalive(&stream, opts.tcp_keepalive)?;
