@@ -29,7 +29,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/) a
 - A login refused with no message is an error instead of a panic.
 - A `BEGIN` that was given up or whose answer was lost discards its connection, so the server ends a transaction it may have opened. A refused `BEGIN` keeps it.
 - Connecting, with TLS, the Bolt version negotiation and the login, is bounded by `connection_timeout`, and sending a request by `response_timeout`.
-- `Graph::run` does not send a query again when its outcome is unknown, and `Graph::run` and `Graph::execute` try again, whatever kept them from connecting, until 60 seconds after their first attempt.
+- `Graph::run` does not send a query again when its outcome is unknown, and `Graph::run` and `Graph::execute` try again, whatever kept them from connecting, for as long as a failed attempt ends within 60 seconds of the first one.
 - `Graph::run` and `Txn::run` allocate no row buffer for the result they discard.
 - Dropping an explicit transaction without committing or rolling it back now discards its connection, allowing Neo4j to roll back the transaction and release its locks promptly.
 - An explicit rollback ignored by a failed transaction now sends `RESET` and only reports success after the server acknowledges the reset; connections are discarded if rollback recovery fails.
