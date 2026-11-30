@@ -200,3 +200,41 @@ async fn a_query_waits_for_a_server_that_refuses_connections_for_a_moment() {
     drop(graph);
     peer.abort();
 }
+
+#[tokio::test]
+async fn a_reply_may_take_longer_than_connecting() {
+    let (listener, port) = listen().await;
+    let peer = tokio::spawn(async move {
+        let mut socket = accept(&listener).await;
+        while let Some(message) = next_message(&mut socket).await {
+            if message == RUN {
+                sleep(Duration::from_millis(700)).await;
+            }
+            socket.write_all(SUCCESS).await.unwrap();
+        }
+    });
+    let config = ConfigBuilder::default()
+        .uri(format!("127.0.0.1:{port}"))
+        .user("")
+        .password("")
+        .connection_timeout(Duration::from_millis(200))
+        .response_timeout(Duration::from_secs(5))
+        .build()
+        .unwrap();
+    let ran = Graph::connect(config).unwrap().run("RETURN 1").await;
+    assert!(ran.is_ok());
+    peer.abort();
+}
+
+#[tokio::test]
+async fn a_server_that_never_answers_the_login_times_out() {
+    let (listener, port) = listen().await;
+    let peer = tokio::spawn(async move {
+        let _socket = accept(&listener).await;
+        sleep(Duration::from_secs(60)).await;
+    });
+    let graph = graph(port, Duration::from_millis(200));
+    let started = timeout(Duration::from_secs(5), graph.start_txn()).await;
+    assert!(matches!(started, Ok(Err(Error::ConnectionTimedOut))));
+    peer.abort();
+}

@@ -81,6 +81,7 @@ impl ConnectionManager {
         password: &str,
         tls_config: &ConnectionTLSConfig,
         connection_timeout: Duration,
+        response_timeout: Duration,
         tcp_keepalive: Option<Duration>,
     ) -> Result<Self> {
         let info = ConnectionInfo::new(
@@ -89,6 +90,7 @@ impl ConnectionManager {
             password,
             tls_config,
             connection_timeout,
+            response_timeout,
             tcp_keepalive,
         )?;
         let backoff = backoff();
@@ -145,6 +147,7 @@ pub fn create_pool(config: &Config) -> Result<ConnectionPool> {
         &config.password,
         &config.tls_config,
         config.connection_timeout,
+        config.response_timeout.unwrap_or(config.connection_timeout),
         config.tcp_keepalive,
     )?;
     // Log the parsed host and port, not the URI: a URI can carry credentials.

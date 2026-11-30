@@ -133,8 +133,10 @@ pub struct Config {
     pub(crate) fetch_size: usize,
     pub(crate) imp_user: Option<ImpersonateUser>,
     pub(crate) tls_config: ConnectionTLSConfig,
-    /// Timeout for establishing a new connection (TCP, TLS and the version negotiation) and for each send and read.
+    /// Timeout for establishing a new connection: TCP, TLS, the version negotiation and the login.
     pub(crate) connection_timeout: Duration,
+    /// Timeout for each send and read of an established connection.
+    pub(crate) response_timeout: Option<Duration>,
     /// TCP keepalive interval. If `Some`, TCP keepalive is enabled on the socket.
     pub(crate) tcp_keepalive: Option<Duration>,
     /// Maximum idle time for a connection in the pool before it is discarded.
@@ -164,6 +166,7 @@ pub struct ConfigBuilder {
     imp_user: Option<ImpersonateUser>,
     tls_config: ConnectionTLSConfig,
     connection_timeout: Duration,
+    response_timeout: Option<Duration>,
     tcp_keepalive: Option<Duration>,
     idle_timeout: Option<Duration>,
     max_lifetime: Option<Duration>,
@@ -254,11 +257,20 @@ impl ConfigBuilder {
         self
     }
 
-    /// The timeout for establishing a new connection (TCP, TLS and the version negotiation) and for each send and read.
+    /// The timeout for establishing a new connection: TCP, TLS, the version negotiation and the login.
     ///
     /// Defaults to 30 seconds if not set.
     pub fn connection_timeout(mut self, timeout: Duration) -> Self {
         self.connection_timeout = timeout;
+        self
+    }
+
+    /// The timeout for each send and read of an established connection. Set it above the
+    /// server's limit on a query.
+    ///
+    /// Defaults to the connection timeout if not set.
+    pub fn response_timeout(mut self, timeout: Duration) -> Self {
+        self.response_timeout = Some(timeout);
         self
     }
 
@@ -299,6 +311,7 @@ impl ConfigBuilder {
                 imp_user: self.imp_user,
                 tls_config: self.tls_config,
                 connection_timeout: self.connection_timeout,
+                response_timeout: self.response_timeout,
                 tcp_keepalive: self.tcp_keepalive,
                 idle_timeout: self.idle_timeout,
                 max_lifetime: self.max_lifetime,
@@ -321,6 +334,7 @@ impl Default for ConfigBuilder {
             fetch_size: DEFAULT_FETCH_SIZE,
             tls_config: ConnectionTLSConfig::None,
             connection_timeout: DEFAULT_CONNECTION_TIMEOUT,
+            response_timeout: None,
             tcp_keepalive: DEFAULT_TCP_KEEPALIVE,
             idle_timeout: None,
             max_lifetime: None,

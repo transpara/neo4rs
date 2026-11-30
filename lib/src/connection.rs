@@ -66,10 +66,15 @@ pub struct Connection {
 
 impl Connection {
     pub(crate) async fn new(info: &ConnectionInfo) -> Result<Self> {
-        let mut connection = Self::prepare(&info.prepare).await?;
-        let hello = info.init.to_hello(connection.version);
-        connection.hello(hello).await?;
-        Ok(connection)
+        let connect = async {
+            let mut connection = Self::open(&info.prepare).await?;
+            let hello = info.init.to_hello(connection.version);
+            connection.hello(hello).await?;
+            Ok(connection)
+        };
+        tokio::time::timeout(info.prepare.connection_timeout, connect)
+            .await
+            .map_err(|_| Error::ConnectionTimedOut)?
     }
 
     pub fn version(&self) -> Version {
@@ -90,15 +95,9 @@ impl Connection {
         Ok(())
     }
 
-    /// Connects, sets up TLS and negotiates the Bolt version, all within the connection timeout.
-    pub(crate) async fn prepare(opts: &PrepareOpts) -> Result<Self> {
-        tokio::time::timeout(opts.connection_timeout, Self::open(opts))
-            .await
-            .map_err(|_| Error::ConnectionTimedOut)?
-    }
-
+    /// Connects, sets up TLS and negotiates the Bolt version.
     async fn open(opts: &PrepareOpts) -> Result<Self> {
-        let timeout_dur = opts.connection_timeout;
+        let timeout_dur = opts.response_timeout;
         let stream = match &opts.host {
             Host::Domain(domain) => TcpStream::connect((&**domain, opts.port)).await,
             Host::Ipv4(ip) => TcpStream::connect((*ip, opts.port)).await,
@@ -462,6 +461,7 @@ pub(crate) struct PrepareOpts {
     pub(crate) port: u16,
     pub(crate) encryption: Option<(TlsConnector, ServerName<'static>)>,
     pub(crate) connection_timeout: Duration,
+    pub(crate) response_timeout: Duration,
     pub(crate) tcp_keepalive: Option<Duration>,
 }
 
@@ -541,6 +541,7 @@ impl ConnectionInfo {
         password: &str,
         tls_config: &ConnectionTLSConfig,
         connection_timeout: Duration,
+        response_timeout: Duration,
         tcp_keepalive: Option<Duration>,
     ) -> Result<Self> {
         let mut url = NeoUrl::parse(uri)?;
@@ -596,6 +597,7 @@ impl ConnectionInfo {
             port: url.port(),
             encryption,
             connection_timeout,
+            response_timeout,
             tcp_keepalive,
         };
 
