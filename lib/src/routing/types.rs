@@ -19,14 +19,13 @@ impl BoltServer {
             .addresses
             .iter()
             .map(|address| {
-                let bs = NeoUrl::parse(address)
+                NeoUrl::parse(address)
                     .map(|addr| BoltServer {
                         address: addr.host().to_string(),
                         port: addr.port(),
                         role: server.role.to_string(),
                     })
-                    .unwrap_or_else(|_| panic!("Failed to parse address {address}"));
-                bs
+                    .unwrap_or_else(|_| panic!("Failed to parse address {address}"))
             })
             .collect()
     }

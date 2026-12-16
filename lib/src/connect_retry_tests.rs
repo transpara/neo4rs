@@ -2,22 +2,15 @@
 
 #![allow(dead_code)]
 
-use std::{
-    sync::{
-        Arc,
-        atomic::{AtomicUsize, Ordering},
-    },
-    time::Duration,
-};
+use std::time::Duration;
 
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream},
-    sync::oneshot,
     time::{sleep, timeout},
 };
 
-use crate::{ConfigBuilder, Graph, errors::Error, query};
+use crate::{ConfigBuilder, Graph, errors::Error};
 
 const HELLO: u8 = 0x01;
 const RESET: u8 = 0x0f;
