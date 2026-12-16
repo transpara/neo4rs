@@ -13,11 +13,10 @@ use std::{
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream},
-    sync::oneshot,
-    time::{sleep, timeout},
+    time::timeout,
 };
 
-use crate::{ConfigBuilder, Graph, errors::Error, query};
+use crate::{ConfigBuilder, Graph, errors::Error};
 
 const HELLO: u8 = 0x01;
 const RESET: u8 = 0x0f;
