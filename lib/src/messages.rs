@@ -19,7 +19,7 @@ use crate::{
     version::Version,
 };
 use begin::Begin;
-use bytes::Bytes;
+use bytes::{Bytes, BytesMut};
 use failure::Failure;
 use ignore::Ignore;
 use record::Record;
@@ -137,6 +137,21 @@ impl BoltRequest {
 
     pub fn run(query: &str, params: BoltMap, extra: BoltMap) -> BoltRequest {
         BoltRequest::Run(Run::new(query.into(), params, extra))
+    }
+
+    /// RUN of `query`, encoded with `params` and `extra` lent to it and given back, so that a retry
+    /// sends them again without a copy.
+    pub(crate) fn run_bytes(
+        query: &str,
+        params: &mut BoltMap,
+        extra: &mut BoltMap,
+        version: Version,
+    ) -> Result<Bytes> {
+        let run = Run::new(query.into(), std::mem::take(params), std::mem::take(extra));
+        let mut bytes = BytesMut::new();
+        let written = run.write_into(version, &mut bytes);
+        (*params, *extra) = run.into_maps();
+        written.map(|()| bytes.freeze())
     }
 
     #[cfg_attr(
