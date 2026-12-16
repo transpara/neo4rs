@@ -141,7 +141,7 @@ impl RowStream {
     /// An error while decoding a single record leaves the state untouched, so the
     /// next call continues to receive the same batch and the connection stays in sync.
     #[cfg(feature = "unstable-bolt-protocol-impl-v2")]
-    async fn receive(&mut self, connection: &mut ManagedConnection) -> Result<()> {
+    pub(crate) async fn receive(&mut self, connection: &mut ManagedConnection) -> Result<()> {
         loop {
             let response = connection
                 .recv_as::<Response<Vec<Bolt>, Streaming>>()
@@ -186,7 +186,7 @@ impl RowStream {
     /// An error while decoding a single record leaves the state untouched, so the
     /// next call continues to receive the same batch and the connection stays in sync.
     #[cfg(not(feature = "unstable-bolt-protocol-impl-v2"))]
-    async fn receive(&mut self, connection: &mut ManagedConnection) -> Result<()> {
+    pub(crate) async fn receive(&mut self, connection: &mut ManagedConnection) -> Result<()> {
         loop {
             match connection.recv().await? {
                 BoltResponse::Success(s) => {

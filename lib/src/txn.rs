@@ -214,7 +214,11 @@ impl Txn {
         }
     }
 
-    /// Executes a query and returns a [`RowStream`]
+    /// Executes a query and returns a [`RowStream`].
+    ///
+    /// The first batch of records is pipelined with the query and received before this
+    /// returns, so no response is left in flight for the other streams of the
+    /// transaction. The stream pulls the batches after it as it is consumed.
     pub async fn execute(&mut self, q: impl Into<Query>) -> Result<RowStream> {
         let mut query = q.into();
         if let Some(db) = self.db.as_ref() {
