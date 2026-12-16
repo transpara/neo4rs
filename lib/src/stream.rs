@@ -76,6 +76,16 @@ impl DetachedRowStream {
     }
 }
 
+/// A stream dropped before its result is complete leaves the server streaming the result,
+/// so its connection is reset before it is used again.
+impl Drop for DetachedRowStream {
+    fn drop(&mut self) {
+        if !matches!(self.stream.state, State::Complete(_)) {
+            self.connection.mark_for_reset();
+        }
+    }
+}
+
 impl RowStream {
     /// A call to next() will return a row from an internal buffer if the buffer has any entries,
     /// if the buffer is empty and the server has more rows left to consume, then a new batch of rows
@@ -304,7 +314,12 @@ impl RowStream {
 
     /// Stop consuming the stream and return a summary, if available.
     /// Stopping the stream will also discard any messages on the server side.
-    pub async fn finish(mut self, mut handle: impl TransactionHandle) -> Result<RunResult> {
+    pub async fn finish(mut self, handle: impl TransactionHandle) -> Result<RunResult> {
+        self.finish_in_place(handle).await
+    }
+
+    /// [`Self::finish`] without consuming the stream: once it succeeds, the stream is complete.
+    async fn finish_in_place(&mut self, mut handle: impl TransactionHandle) -> Result<RunResult> {
         loop {
             self.buffer.clear();
             match self.state {
@@ -314,8 +329,8 @@ impl RowStream {
             }
         }
         #[cfg(feature = "unstable-bolt-protocol-impl-v2")]
-        match self.state {
-            State::Complete(summary) => Ok(*summary),
+        match &self.state {
+            State::Complete(summary) => Ok(ResultSummary::clone(summary)),
             _ => unreachable!("the loop only ends once the stream is complete"),
         }
 
@@ -462,7 +477,7 @@ impl DetachedRowStream {
     /// Stop consuming the stream and return a summary, if available.
     /// Stopping the stream will also discard any messages on the server side.
     pub async fn finish(mut self) -> Result<RunResult> {
-        self.stream.finish(&mut self.connection).await
+        self.stream.finish_in_place(&mut self.connection).await
     }
 
     /// Turns this RowStream into a [`futures::stream::TryStream`] where
